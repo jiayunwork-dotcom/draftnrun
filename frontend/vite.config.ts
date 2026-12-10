@@ -11,6 +11,9 @@ import VueDevTools from 'vite-plugin-vue-devtools'
 import Layouts from 'vite-plugin-vue-layouts'
 import vuetify from 'vite-plugin-vuetify'
 import svgLoader from 'vite-svg-loader'
+import { createSourcemapRelease, sourcemapPreviewGuardPlugin } from './build/sourcemap-release'
+
+const sourcemapRelease = createSourcemapRelease()
 
 export default defineConfig({
   plugins: [
@@ -44,12 +47,23 @@ export default defineConfig({
       ignore: ['useCookies', 'useStorage'],
     }),
     svgLoader(),
+    // Must be registered before the Sentry plugin: its writeBundle stashes
+    // the final sourcemaps before the Sentry upload runs.
+    sourcemapRelease.stashFinalSourcemapsPlugin(),
+    sourcemapRelease.divertSourcemapsPlugin(),
+    sourcemapPreviewGuardPlugin(),
     ...(process.env.SENTRY_AUTH_TOKEN
       ? [
           sentryVitePlugin({
             org: process.env.SENTRY_ORG,
             project: process.env.SENTRY_PROJECT,
             authToken: process.env.SENTRY_AUTH_TOKEN,
+            sourcemaps: {
+              // The release plugin keeps emitted sourcemaps out of the
+              // published directory; Sentry finds them in the private stash
+              // for the debug-id upload.
+              resolveSourceMap: artifactPath => sourcemapRelease.resolveStashedSourcemap(artifactPath),
+            },
           }),
         ]
       : []),
